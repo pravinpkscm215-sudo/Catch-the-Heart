@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Catch the Hearts — SubaShree</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', sans-serif;
+    background: linear-gradient(160deg, #1a0010 0%, #3d0030 50%, #1a0010 100%);
+    min-height: 100vh;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  #start-screen, #gameover-screen {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: linear-gradient(160deg, #1a0010, #3d0030);
+    z-index: 100;
+    text-align: center;
+    padding: 2rem;
+  }
+  #gameover-screen { display: none; }
+
+  .screen-heart { font-size: 64px; animation: pulse 1.2s infinite; margin-bottom: 1rem; }
+  @keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.2)} }
+
+  .screen-title { font-size: 28px; font-weight: 700; color: #fff; margin-bottom: 8px; }
+  .screen-sub { font-size: 15px; color: #f4c0d1; margin-bottom: 2rem; line-height: 1.6; }
+
+  .start-btn {
+    background: #D4537E; color: white; border: none;
+    border-radius: 50px; padding: 14px 40px;
+    font-size: 16px; font-weight: 600; cursor: pointer;
+    transition: background 0.2s; box-shadow: 0 4px 20px rgba(212,83,126,0.5);
+  }
+  .start-btn:hover { background: #993556; }
+
+  #game-canvas { display: block; }
+
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 20px;
+    background: rgba(26,0,16,0.6);
+    backdrop-filter: blur(6px);
+    z-index: 10;
+  }
+  .hud-item { color: white; font-size: 15px; font-weight: 600; }
+  .hud-item span { color: #f4c0d1; }
+  #lives-display { font-size: 18px; letter-spacing: 3px; }
+
+  #message-popup {
+    position: fixed;
+    left: 50%; transform: translateX(-50%);
+    background: rgba(255,240,245,0.95);
+    border-radius: 16px;
+    padding: 12px 22px;
+    text-align: center;
+    font-size: 14px;
+    color: #72243E;
+    font-weight: 500;
+    box-shadow: 0 4px 20px rgba(212,83,126,0.3);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s;
+    max-width: 280px;
+    z-index: 20;
+    top: 70px;
+  }
+
+  #score-final { font-size: 40px; font-weight: 700; color: #D4537E; margin: 12px 0; }
+  #final-msg { font-size: 15px; color: #f4c0d1; margin-bottom: 1.5rem; line-height: 1.7; max-width: 340px; }
+</style>
+</head>
+<body>
+
+<div id="start-screen">
+  <div class="screen-heart">❤️</div>
+  <div class="screen-title">Catch the Hearts, SubaShree!</div>
+  <div class="screen-sub">Move your basket to catch falling hearts.<br>Each one has a sweet message just for you.<br><br>🖱️ Move mouse &nbsp;|&nbsp; 📱 Touch to move</div>
+  <button class="start-btn" onclick="startGame()">Start Playing ❤️</button>
+</div>
+
+<div id="gameover-screen">
+  <div class="screen-heart">💝</div>
+  <div class="screen-title">You're Amazing, SubaShree!</div>
+  <div id="score-final">0 hearts</div>
+  <div id="final-msg"></div>
+  <button class="start-btn" onclick="restartGame()">Play Again ❤️</button>
+</div>
+
+<canvas id="game-canvas"></canvas>
+<div id="hud" style="display:none;">
+  <div class="hud-item">❤️ Caught: <span id="score-display">0</span></div>
+  <div class="hud-item" id="lives-display">🤍🤍🤍</div>
+  <div class="hud-item">Level <span id="level-display">1</span></div>
+</div>
+<div id="message-popup" id="msg"></div>
+
+<script>
+const canvas = document.getElementById('game-canvas');
+const ctx = canvas.getContext('2d');
+const hud = document.getElementById('hud');
+const msgPopup = document.getElementById('message-popup');
+
+let W, H, basket, hearts, score, lives, running, animId, spawnTimer, spawnInterval, speed, msgTimer, level;
+
+const sweetMessages = [
+  "You are so beautiful, SubaShree ❤️",
+  "Your smile lights up the room 🌸",
+  "Smart, kind & incredible — that's you!",
+  "You make everything better 💕",
+  "Your laugh is my favorite sound 🎵",
+  "You are truly one of a kind ✨",
+  "So proud of everything you do 💪",
+  "You deserve all the happiness 🌺",
+  "Your kindness is extraordinary 🕊️",
+  "The best person I know — you! 💝",
+  "You are my sunshine on cloudy days ☀️",
+  "Stronger than you think, SubaShree 🌟",
+  "Your eyes tell a thousand beautiful stories 👀",
+  "You inspire everyone around you 🚀",
+  "Lucky to have you in this world 🌍",
+  "Your heart is pure gold 💛",
+  "Endlessly amazing, endlessly you 💫",
+  "You are loved more than words can say ❤️",
+];
+
+const heartColors = ['#D4537E','#ED93B1','#F4C0D1','#ff6b9d','#c94b8a','#ff8fab','#ffb3c6'];
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+
+function initGame() {
+  resize();
+  basket = { x: W / 2, w: 100, h: 28, y: H - 60 };
+  hearts = [];
+  score = 0;
+  lives = 3;
+  level = 1;
+  speed = 2.5;
+  spawnInterval = 90;
+  spawnTimer = 0;
+  running = true;
+  updateHUD();
+}
+
+function updateHUD() {
+  document.getElementById('score-display').textContent = score;
+  document.getElementById('level-display').textContent = level;
+  const livesEl = document.getElementById('lives-display');
+  livesEl.textContent = ['❤️','❤️','❤️'].slice(0, lives).join('') + ['🤍','🤍','🤍'].slice(0, 3 - lives).join('');
+}
+
+function spawnHeart() {
+  const x = 30 + Math.random() * (W - 60);
+  hearts.push({
+    x, y: -30,
+    size: 18 + Math.random() * 16,
+    speed: speed + Math.random() * 1.5,
+    color: heartColors[Math.floor(Math.random() * heartColors.length)],
+    wobble: Math.random() * Math.PI * 2,
+    wobbleSpeed: 0.03 + Math.random() * 0.03,
+    msg: sweetMessages[Math.floor(Math.random() * sweetMessages.length)],
+    caught: false, pop: 0
+  });
+}
+
+function drawHeart(x, y, size, color, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha || 1;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  const s = size;
+  ctx.moveTo(x, y + s * 0.3);
+  ctx.bezierCurveTo(x, y, x - s, y, x - s, y + s * 0.4);
+  ctx.bezierCurveTo(x - s, y + s * 0.85, x, y + s * 1.2, x, y + s * 1.4);
+  ctx.bezierCurveTo(x, y + s * 1.2, x + s, y + s * 0.85, x + s, y + s * 0.4);
+  ctx.bezierCurveTo(x + s, y, x, y, x, y + s * 0.3);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawBasket(x, y, w, h) {
+  ctx.save();
+  const grad = ctx.createLinearGradient(x - w/2, y, x + w/2, y + h);
+  grad.addColorStop(0, '#D4537E');
+  grad.addColorStop(1, '#993556');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(x - w/2, y);
+  ctx.lineTo(x - w/2 + 8, y + h);
+  ctx.lineTo(x + w/2 - 8, y + h);
+  ctx.lineTo(x + w/2, y);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#f4c0d1';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x - w/2, y);
+  ctx.lineTo(x + w/2, y);
+  ctx.stroke();
+
+  // weave lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(x - w/2 + i * 4, y + h * i * 0.3);
+    ctx.lineTo(x + w/2 - i * 4, y + h * i * 0.3);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+let msgQueue = [];
+let msgVisible = false;
+let msgTimeout = null;
+
+function showMessage(msg) {
+  msgQueue.push(msg);
+  if (!msgVisible) nextMessage();
+}
+
+function nextMessage() {
+  if (msgQueue.length === 0) { msgVisible = false; return; }
+  msgVisible = true;
+  const msg = msgQueue.shift();
+  msgPopup.textContent = msg;
+  msgPopup.style.opacity = '1';
+  msgPopup.style.top = '70px';
+  clearTimeout(msgTimeout);
+  msgTimeout = setTimeout(() => {
+    msgPopup.style.opacity = '0';
+    setTimeout(nextMessage, 350);
+  }, 1600);
+}
+
+function gameLoop() {
+  if (!running) return;
+  ctx.clearRect(0, 0, W, H);
+
+  // background stars
+  ctx.fillStyle = 'rgba(255,192,203,0.08)';
+  for (let i = 0; i < 3; i++) {
+    const bx = (Date.now() * 0.02 * (i+1)) % W;
+    const by = (Date.now() * 0.015 * (i+1)) % H;
+    ctx.beginPath(); ctx.arc(bx, by, 1.5, 0, Math.PI*2); ctx.fill();
+  }
+
+  spawnTimer++;
+  if (spawnTimer >= spawnInterval) {
+    spawnHeart();
+    spawnTimer = 0;
+  }
+
+  // level up
+  if (score >= level * 10) {
+    level++;
+    speed = Math.min(speed + 0.4, 7);
+    spawnInterval = Math.max(spawnInterval - 8, 35);
+    updateHUD();
+  }
+
+  hearts = hearts.filter(h => {
+    if (h.caught) {
+      h.pop++;
+      drawHeart(h.x, h.y - h.pop * 2, h.size * (1 + h.pop * 0.08), h.color, 1 - h.pop / 12);
+      return h.pop < 12;
+    }
+
+    h.y += h.speed;
+    h.wobble += h.wobbleSpeed;
+    h.x += Math.sin(h.wobble) * 0.8;
+
+    drawHeart(h.x, h.y, h.size, h.color);
+
+    // catch check
+    const bLeft = basket.x - basket.w / 2;
+    const bRight = basket.x + basket.w / 2;
+    if (h.y + h.size * 1.4 >= basket.y && h.y < basket.y + basket.h && h.x >= bLeft && h.x <= bRight) {
+      h.caught = true;
+      score++;
+      updateHUD();
+      showMessage(h.msg);
+      return true;
+    }
+
+    // missed
+    if (h.y > H + 40) {
+      lives--;
+      updateHUD();
+      if (lives <= 0) {
+        running = false;
+        endGame();
+        return false;
+      }
+      return false;
+    }
+    return true;
+  });
+
+  drawBasket(basket.x, basket.y, basket.w, basket.h);
+
+  animId = requestAnimationFrame(gameLoop);
+}
+
+function endGame() {
+  cancelAnimationFrame(animId);
+  hud.style.display = 'none';
+  msgPopup.style.opacity = '0';
+
+  document.getElementById('score-final').textContent = score + (score === 1 ? ' heart' : ' hearts');
+
+  const finals = [
+    "Every heart you caught is a little piece of how much you are loved. You are absolutely wonderful, SubaShree! 💝",
+    "You caught so many hearts — just like you have captured everyone's hearts in real life! 🌸",
+    "Amazing as always! No matter the score, you are the most precious one of all. ❤️",
+    score >= 20 ? "20+ hearts?! Just like your real-life charm — absolutely unstoppable! 🌟" :
+    score >= 10 ? "Double digits! You are as impressive in this game as you are in life! 💫" :
+    "Every heart caught = one reason you are amazing. And trust me, there are many more. ✨"
+  ];
+  document.getElementById('final-msg').textContent = finals[Math.floor(Math.random() * (finals.length - 1))];
+
+  document.getElementById('gameover-screen').style.display = 'flex';
+}
+
+function startGame() {
+  document.getElementById('start-screen').style.display = 'none';
+  hud.style.display = 'flex';
+  initGame();
+  gameLoop();
+}
+
+function restartGame() {
+  document.getElementById('gameover-screen').style.display = 'none';
+  hud.style.display = 'flex';
+  cancelAnimationFrame(animId);
+  initGame();
+  gameLoop();
+}
+
+// Controls
+window.addEventListener('mousemove', e => {
+  if (!running) return;
+  basket.x = Math.max(basket.w/2, Math.min(W - basket.w/2, e.clientX));
+});
+
+window.addEventListener('touchmove', e => {
+  if (!running) return;
+  e.preventDefault();
+  basket.x = Math.max(basket.w/2, Math.min(W - basket.w/2, e.touches[0].clientX));
+}, { passive: false });
+
+window.addEventListener('resize', () => {
+  resize();
+  if (basket) basket.y = H - 60;
+});
+</script>
+</body>
+</html>
